@@ -1,6 +1,16 @@
 import 'package:flutter/material.dart';
+// استيراد مكتبات فايربيز
+import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // محاولة تشغيل فايربيز (هتشتغل لما التيم ليدر يديكي الإعدادات)
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    debugPrint("Firebase not configured yet: $e");
+  }
   runApp(const MyApp());
 }
 
@@ -29,26 +39,20 @@ class FactoryOrdersPage extends StatefulWidget {
 }
 
 class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
-  final List<Map<String, dynamic>> _orders = [
+  // داتا احتياطية في حالة مفيش فايربيز متوصل
+  final List<Map<String, dynamic>> _dummyOrders = [
     {
-      'title': 'طلب المصنع (123)',
+      'title': 'طلب المصنع (123) - داتا تجريبية',
       'subtitle': 'مهمة يومية - قسم التغليف',
       'progress': 0.75,
       'date': '2026-07-28',
       'isChecked': false,
     },
     {
-      'title': 'طلب المصنع (124)',
+      'title': 'طلب المصنع (124) - داتا تجريبية',
       'subtitle': 'مهمة يومية - قسم الإنتاج',
       'progress': 0.40,
       'date': '2026-07-27',
-      'isChecked': false,
-    },
-    {
-      'title': 'طلب المصنع (125)',
-      'subtitle': 'مهمة يومية - قسم الجودة',
-      'progress': 0.75,
-      'date': '2026-07-26',
       'isChecked': false,
     },
   ];
@@ -64,17 +68,10 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
           centerTitle: true,
           title: const Text(
             'أوردرات المصانع',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 22,
-              color: Colors.white,
-            ),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22, color: Colors.white),
           ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.search, color: Colors.white),
-              onPressed: () {},
-            ),
+            IconButton(icon: const Icon(Icons.search, color: Colors.white), onPressed: () {}),
           ],
         ),
         body: Padding(
@@ -99,10 +96,31 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
                 ),
               ),
               Expanded(
-                child: ListView.builder(
-                  itemCount: _orders.length,
-                  itemBuilder: (context, index) {
-                    return _buildAnimatedOrderCard(_orders[index], index);
+                // هنا بنستخدم StreamBuilder عشان لو الفايربيز شغال يسحب منه مباشرة
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: _getOrdersFromFirebase(),
+                  builder: (context, snapshot) {
+                    // لو مفيش فايربيز أو مفيش داتا، هنعرض الداتا التجريبية
+                    List<dynamic> ordersToDisplay = _dummyOrders;
+                    
+                    if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+                      ordersToDisplay = snapshot.data!.docs.map((doc) {
+                        final data = doc.data() as Map<String, dynamic>;
+                        return {
+                          'title': data['title'] ?? 'طلب جديد',
+                          'subtitle': data['subtitle'] ?? '','progress': (data['progress'] ?? 0.0).toDouble(),
+                          'date': data['date'] ?? '',
+                          'isChecked': data['isChecked'] ?? false,
+                        };
+                      }).toList();
+                    }
+
+                    return ListView.builder(
+                      itemCount: ordersToDisplay.length,
+                      itemBuilder: (context, index) {
+                        return _buildAnimatedOrderCard(ordersToDisplay[index], index);
+                      },
+                    );
                   },
                 ),
               ),
@@ -113,16 +131,14 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
           onPressed: () {},
           backgroundColor: const Color(0xFFF0DBA6),
           icon: const Icon(Icons.add, color: Colors.black),
-          label: const Text(
-            'إضافة جديدة',
-            style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-          ),
+          label: const Text('إضافة جديدة', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
         bottomNavigationBar: BottomNavigationBar(
           backgroundColor: const Color(0xFF1B3A2F),
           selectedItemColor: const Color(0xFFF0DBA6),
-          unselectedItemColor: Colors.white54,type: BottomNavigationBarType.fixed,
+          unselectedItemColor: Colors.white54,
+          type: BottomNavigationBarType.fixed,
           items: const [
             BottomNavigationBarItem(icon: Icon(Icons.home), label: 'الرئيسية'),
             BottomNavigationBarItem(icon: Icon(Icons.list), label: 'الأوردرات'),
@@ -134,6 +150,15 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
     );
   }
 
+  // دالة بتجيب الداتا من الفايربيز (مجموعة اسمها orders)
+  Stream<QuerySnapshot>? _getOrdersFromFirebase() {
+    try {
+      return FirebaseFirestore.instance.collection('orders').snapshots();
+    } catch (e) {
+      return null;
+    }
+  }
+
   Widget _buildAnimatedOrderCard(Map<String, dynamic> order, int index) {
     return TweenAnimationBuilder<double>(
       duration: Duration(milliseconds: 600 + (index * 200)),
@@ -142,10 +167,7 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
       builder: (context, double value, Widget? child) {
         return Transform.translate(
           offset: Offset(0, 50 * (1 - value)),
-          child: Opacity(
-            opacity: value,
-            child: child,
-          ),
+          child: Opacity(opacity: value, child: child),
         );
       },
       child: Container(
@@ -173,21 +195,13 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
                           children: [
                             Text(
                               order['title'],
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black87,
-                              ),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               order['subtitle'],
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.black54,
-                              ),
-                            ),
-                          ],
+                              style: const TextStyle(fontSize: 12, color: Colors.black54),
+                            ),],
                         ),
                       ),
                       GestureDetector(
@@ -214,7 +228,8 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
                         ),
                       ),
                     ],
-                  ),const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       Text(
@@ -227,10 +242,7 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
                           borderRadius: BorderRadius.circular(8),
                           child: TweenAnimationBuilder<double>(
                             duration: const Duration(seconds: 1),
-                            tween: Tween<double>(
-                              begin: 0.0, 
-                              end: (order['progress'] as num).toDouble(),
-                            ),
+                            tween: Tween<double>(begin: 0.0, end: (order['progress'] as num).toDouble()),
                             curve: Curves.easeInOut,
                             builder: (context, double val, Widget? child) {
                               return LinearProgressIndicator(
@@ -261,4 +273,4 @@ class _FactoryOrdersPageState extends State<FactoryOrdersPage> {
       ),
     );
   }
-}
+}    
